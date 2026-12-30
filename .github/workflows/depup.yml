@@ -8,7 +8,7 @@ on:
 
 jobs:
   reviewdog:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.UBUNTU_SMALL_RUNNER }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v2
       - uses: reviewdog/action-depup@v1
