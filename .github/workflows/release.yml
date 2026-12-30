@@ -1,59 +1,59 @@
-name: release
+name: Release
+
 on:
-  push:
-    branches:
-      - master
-    tags:
-      - 'v*.*.*'
-  pull_request:
-    types:
-      - labeled
+  release:
+    types: [published]
+  schedule:
+    # 12h BRT (UTC-3), de segunda a sexta.
+    - cron: '0 15 * * 1-5'
+  workflow_dispatch:
 
 jobs:
-  release:
-    if: github.event.action != 'labeled'
+  dispatch-release-event:
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - uses: actions/checkout@v2
-
-      # Bump version on merging Pull Requests with specific labels.
-      # (bump:major,bump:minor,bump:patch)
-      - id: bumpr
-        if: "!startsWith(github.ref, 'refs/tags/')"
-        uses: haya14busa/action-bumpr@v1
-
-      # Update corresponding major and minor tag.
-      # e.g. Update v1 and v1.2 when releasing v1.2.3
-      - uses: haya14busa/action-update-semver@v1
-        if: "!steps.bumpr.outputs.skip"
+      - name: Dispatch to toolkit
+        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:
-          tag: ${{ steps.bumpr.outputs.next_version }}
+          token: ${{ secrets.PAT_REPOSITORY_DISPATCH_FOR_PR_TOOLKIT }}
+          repository: asaasdev/pull-request-toolkit-action
+          event-type: release-published
+          client-payload: |-
+            {
+              "repository": "${{ github.repository }}",
+              "release": {
+                "name": "${{ github.event.release.name }}",
+                "tag_name": "${{ github.event.release.tag_name }}",
+                "html_url": "${{ github.event.release.html_url }}"
+              },
+              "inputs": {
+                "release_branch": "release",
+                "target_branch": "main",
+                "slack_channel_id": "${{ vars.SLACK_CHANNEL_ID }}",
+                "jsm_team_id": "${{ vars.JSM_TEAM_ID}}",
+                "wait_for_checks": "ci-status",
+                "published_by": "${{ github.actor }}"
+              }
+            }
 
-      # Get tag name.
-      - id: tag
-        uses: haya14busa/action-cond@v1
-        with:
-          cond: "${{ startsWith(github.ref, 'refs/tags/') }}"
-          if_true: ${{ github.ref }}
-          if_false: ${{ steps.bumpr.outputs.next_version }}
-
-      # Create release.
-      - uses: actions/create-release@v1
-        if: "steps.tag.outputs.value != ''"
-        env:
-          # This token is provided by Actions, you do not need to create your own token
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.tag.outputs.value }}
-          release_name: Release ${{ steps.tag.outputs.value }}
-          body: ${{ steps.bumpr.outputs.message }}
-          draft: false
-          prerelease: false
-
-  release-check:
-    if: github.event.action == 'labeled'
+  dispatch-auto-publish-check:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    environment: prod
+    permissions: {}
     steps:
-      - uses: actions/checkout@v2
-      - name: Post bumpr status comment
-        uses: haya14busa/action-bumpr@v1
+      - name: Dispatch to toolkit
+        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
+        with:
+          token: ${{ secrets.PAT_REPOSITORY_DISPATCH_FOR_PR_TOOLKIT }}
+          repository: asaasdev/pull-request-toolkit-action
+          event-type: release-auto-publish-check
+          client-payload: |-
+            {
+              "repository": "${{ github.repository }}",
+              "inputs": {
+                "release_branch": "release"
+              }
+            }
